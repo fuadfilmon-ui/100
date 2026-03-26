@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KING BINGO ROYAL - PRO</title>
+    <style>
+        :root { --gold: #ffd700; --dark: #0a0a0a; --green: #2ecc71; --red: #e74c3c; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--dark); color: white; margin: 0; text-align: center; }
+        .top-nav { display: grid; grid-template-columns: repeat(4, 1fr); background: #000; padding: 12px; border-bottom: 2px solid var(--gold); }
+        .top-nav span { display: block; color: var(--gold); font-size: 14px; font-weight: bold; }
+        .screen { display: none; padding: 15px; }
+        .active { display: block; }
+        
+        /* Card Styles */
+        .pool { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; height: 200px; overflow-y: auto; background: #1a1a1a; padding: 10px; border-radius: 10px; }
+        .c-btn { background: #333; color: white; border: 1px solid #444; padding: 10px 0; border-radius: 5px; cursor: pointer; }
+        .c-btn.selected { background: var(--gold); color: black; }
+
+        /* Board & Grid */
+        .game-layout { display: flex; gap: 10px; justify-content: center; padding: 10px; }
+        .bingo-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; background: #222; padding: 8px; border-radius: 8px; border: 2px solid var(--gold); width: 220px; }
+        .cell { width: 40px; height: 40px; background: white; color: black; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 16px; border-radius: 4px; }
+        .cell.marked { background: var(--green) !important; color: white !important; }
+        .cell.king { background: #3498db; color: white; font-size: 10px; }
+
+        .live-board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; background: #111; padding: 5px; border-radius: 5px; height: fit-content; }
+        .b-num { width: 20px; height: 20px; background: #444; border-radius: 50%; font-size: 9px; display: flex; align-items: center; justify-content: center; }
+        .b-num.on { background: #9b59b6; color: white; }
+
+        /* Popup */
+        #popup { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.95); border: 3px solid var(--gold); padding: 20px; border-radius: 15px; z-index: 1000; display: none; width: 280px; }
+        .btn-main { background: linear-gradient(#f39c12, #d35400); border: none; padding: 15px; width: 100%; border-radius: 30px; color: white; font-size: 18px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="popup">
+        <h2 id="pop-title" style="color:var(--gold);"></h2>
+        <p id="pop-msg"></p>
+        <div id="winner-card-view" style="margin: 10px auto;"></div>
+        <button class="btn-main" onclick="location.reload()">ተመለስ</button>
+    </div>
+
+    <div id="scr-select" class="screen active">
+        <div class="top-nav">
+            <div>WALLET<span>36.00</span></div>
+            <div>STAKE<span>10.00</span></div>
+            <div>LIVE<span>ON</span></div>
+            <div>BINGO<span>4 መስመር</span></div>
+        </div>
+        <h2 style="color:var(--gold); margin-top:15px;">ካርቴላ ይምረጡ</h2>
+        <div id="preview-box" style="background:#222; padding:10px; margin-bottom:10px; border-radius:10px; display:none;">
+            <div id="p-grid" style="display:grid; grid-template-columns:repeat(5,1fr); gap:2px; width:150px; margin:auto;"></div>
+        </div>
+        <div class="pool" id="pool"></div>
+        <button class="btn-main" onclick="startWait()">JOIN GAME</button>
+    </div>
+
+    <div id="scr-game" class="screen">
+        <div style="width: 80px; height: 80px; background: white; border-radius: 50%; border: 5px solid var(--gold); margin: 0 auto 15px; display: flex; align-items: center; justify-content: center; color: black; font-size: 35px; font-weight: bold;" id="ball">-</div>
+        <div style="background:var(--red); padding:5px; margin-bottom:10px; font-size:12px;">የጨዋታ ትዕዛዝ: 4 መስመር (HORIZONTAL)</div>
+        <div class="game-layout">
+            <div class="bingo-grid" id="main-grid"></div>
+            <div class="live-board" id="l-board"></div>
+        </div>
+        <button class="btn-main" onclick="checkUserBingo()">BINGO!</button>
+    </div>
+
+    <script>
+        let selectedCard = null;
+        let cards = {};
+        let called = [];
+        let gameActive = false;
+
+        // B:1-15, I:16-30, N:31-45, G:46-60, O:61-75 ህግን የጠበቀ ካርቴላ
+        function generateBingoCard() {
+            let card = [];
+            const ranges = [[1,15], [16,30], [31,45], [46,60], [61,75]];
+            let columns = ranges.map(r => {
+                let nums = [];
+                while(nums.length < 5) {
+                    let n = Math.floor(Math.random() * (r[1] - r[0] + 1)) + r[0];
+                    if(!nums.includes(n)) nums.push(n);
+                }
+                return nums.sort((a,b) => a-b);
+            });
+            for(let r=0; r<5; r++) {
+                for(let c=0; c<5; c++) card.push(columns[c][r]);
+            }
+            card[12] = "KING";
+            return card;
+        }
+
+        function init() {
+            const pool = document.getElementById('pool');
+            const lBoard = document.getElementById('l-board');
+            for(let i=1; i<=75; i++) lBoard.innerHTML += `<div class="b-num" id="b-${i}">${i}</div>`;
+            for(let i=1; i<=200; i++) {
+                cards[i] = generateBingoCard();
+                let b = document.createElement('button');
+                b.className = 'c-btn'; b.innerText = i;
+                b.onclick = () => {
+                    selectedCard = i;
+                    document.querySelectorAll('.c-btn').forEach(btn => btn.classList.remove('selected'));
+                    b.classList.add('selected');
+                    showPreview(i);
+                };
+                pool.appendChild(b);
+            }
+        }
+
+        function showPreview(id) {
+            const pg = document.getElementById('p-grid');
+            document.getElementById('preview-box').style.display = 'block';
+            pg.innerHTML = '';
+            cards[id].forEach(n => pg.innerHTML += `<div style="background:white;color:black;font-size:10px;border:1px solid #ccc;">${n=="KING"?"*":n}</div>`);
+        }
+
+        function startWait() {
+            if(!selectedCard) return alert("ካርቴላ ይምረጡ!");
+            document.getElementById('scr-select').classList.remove('active');
+            document.getElementById('scr-game').classList.add('active');
+            startGame();
+        }
+
+        function startGame() {
+            gameActive = true;
+            const grid = document.getElementById('main-grid');
+            cards[selectedCard].forEach((n, i) => {
+                grid.innerHTML += `<div class="cell ${n=='KING'?'marked king':''}" id="c-${i}">${n=='KING'?'KING':n}</div>`;
+            });
+
+            let loop = setInterval(() => {
+                if(!gameActive) return clearInterval(loop);
+                let ball;
+                do { ball = Math.floor(Math.random()*75)+1; } while(called.includes(ball));
+                called.push(ball);
+                document.getElementById('ball').innerText = ball;
+                document.getElementById(`b-${ball}`).classList.add('on');
+                cards[selectedCard].forEach((n, i) => {
+                    if(n == ball) document.getElementById(`c-${i}`).classList.add('marked');
+                });
+
+                if(called.length > 25 && Math.random() < 0.05) {
+                    gameActive = false;
+                    showResult("ተጫዋች #"+Math.floor(Math.random()*200), "ሌላ ተጫዋች ቀድሞ ዘግቷል!", false);
+                }
+            }, 3500);
+        }
+
+        function checkUserBingo() {
+            let marked = [];
+            for(let i=0; i<25; i++) if(document.getElementById(`c-${i}`).classList.contains('marked')) marked.push(i);
+            
+            let horizontalLines = 0;
+            for(let r=0; r<5; r++) {
+                if([0,1,2,3,4].every(c => marked.includes(r*5+c))) horizontalLines++;
+            }
+
+            if(horizontalLines >= 4) {
+                gameActive = false;
+                showResult("Congratulations!", "በትክክል 4 መስመር ዘግተዋል!", true);
+            } else {
+                alert("እባኮትን በደንብ ያረጋግጡ! ገና 4 መስመር አልሞላም");
+            }
+        }
+
+        function showResult(title, msg, isWin) {
+            document.getElementById('pop-title').innerText = title;
+            document.getElementById('pop-msg').innerText = msg;
+            document.getElementById('popup').style.display = 'block';
+            // አሸናፊው እንዴት እንደዘጋ ለሁሉም ያሳያል
+            const view = document.getElementById('winner-card-view');
+            view.className = "bingo-grid";
+            view.innerHTML = '';
+            cards[selectedCard].forEach((n, i) => {
+                let isMarked = document.getElementById(`c-${i}`).classList.contains('marked');
+                view.innerHTML += `<div class="cell ${isMarked?'marked':''}" style="width:30px;height:30px;font-size:12px;">${n=='KING'?'*':n}</div>`;
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>
